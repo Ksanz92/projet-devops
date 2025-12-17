@@ -1,0 +1,131 @@
+- name: Deploy FastAPI + PostgreSQL + Nginx
+  hosts: all
+  become: true
+
+  vars:
+    app_dir: /opt/fastapiapp
+    venv_dir: /opt/fastapiapp/.venv
+    app_user: fastapi
+
+    db_name: appdb
+    db_user: appuser
+    db_pass: apppass
+
+  tasks:
+    # ---------------------------
+    # Packages système
+    # ---------------------------
+    - name: Install required packages
+      apt:
+        update_cache: yes
+        name:
+          - python3
+          - python3-venv
+          - python3-pip
+          - nginx
+          - postgresql
+          - postgresql-contrib
+        state: present
+
+    # ---------------------------
+    # Utilisateur applicatif
+    # ---------------------------
+    - name: Create application user
+      user:
+        name: "{{ app_user }}"
+        system: yes
+        create_home: no
+
+    - name: Create application directory
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
+    # ---------------------------
+    # Déploiement de l'application
+    # ---------------------------
+    - name: Copy application files
+      copy:
+        src: "../../app/"
+        dest: "{{ app_dir }}/"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+
+    - name: Create Python virtualenv
+      command: python3 -m venv {{ venv_dir }}
+      args:
+        creates: "{{ venv_dir }}/bin/activate"
+
+    - name: Install Python dependencies
+      command: "{{ venv_dir }}/bin/pip install -r {{ app_dir }}/requirements.txt"
+
+    # ---------------------------
+    # PostgreSQL
+    # ---------------------------
+    - name: Ensure PostgreSQL is running
+      service:
+        name: postgresql
+        state: started
+        enabled: yes
+
+    - name: Create PostgreSQL user
+      shell: |
+        sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='{{ db_user }}'" | grep -q 1 \
+        || sudo -u postgres psql -c "CREATE USER {{ db_user }} WITH PASSWORD '{{ db_pass }}';"
+      args:
+        executable: /bin/bash
+
+    - name: Create PostgreSQL database
+      shell: |
+        sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='{{ db_name }}'" | grep -q 1 \
+        || sudo -u postgres psql -c "CREATE DATABASE {{ db_name }} OWNER {{ db_user }};"
+      args:
+        executable: /bin/bash
+
+    # ---------------------------
+    # FastAPI (systemd)
+    # ---------------------------
+    - name: Install FastAPI systemd service
+      template:
+        src: templates/fastapi.service.j2
+        dest: /etc/systemd/system/fastapi.service
+
+    - name: Reload systemd
+      systemd:
+        daemon_reload: yes
+
+    - name: Start FastAPI service
+      service:
+        name: fastapi
+        state: started
+        enabled: yes
+
+    # ---------------------------
+    # Nginx
+    # ---------------------------
+    - name: Install Nginx site config
+      template:
+        src: templates/nginx-fastapi.conf.j2
+        dest: /etc/nginx/sites-available/fastapi
+
+    - name: Enable Nginx site
+      file:
+        src: /etc/nginx/sites-available/fastapi
+        dest: /etc/nginx/sites-enabled/fastapi
+        state: link
+      notify: restart nginx
+
+    - name: Disable default Nginx site
+      file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: restart nginx
+
+  handlers:
+    - name: restart nginx
+      service:
+        name: nginx
+        state: restarted

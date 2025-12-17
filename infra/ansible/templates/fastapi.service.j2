@@ -1,0 +1,16 @@
+[Unit]
+Description=FastAPI app (uvicorn)
+After=network.target postgresql.service
+
+[Service]
+User={{ app_user }}
+WorkingDirectory={{ app_dir }}
+Environment=DB_HOST=127.0.0.1
+Environment=DB_NAME={{ db_name }}
+Environment=DB_USER={{ db_user }}
+Environment=DB_PASS={{ db_pass }}
+ExecStart={{ venv_dir }}/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

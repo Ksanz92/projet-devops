@@ -1,0 +1,17 @@
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Ansible
+infra/ansible/inventory.ini
+*.retry
+
+# SSH keys
+id_rsa
+id_rsa.pub
+*.pem
+
+# OS
+.DS_Store
